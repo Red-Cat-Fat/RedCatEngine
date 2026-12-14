@@ -202,7 +202,6 @@ namespace RedCatEngine.CommonServices.Services.UpdatableService
 								ex,
 								$"UpdatableService ({_tagName}) failed on listener: {DescribeUpdatable(listener)}"
 						);
-						throw;
 					}
 				}
 			}
@@ -232,7 +231,6 @@ namespace RedCatEngine.CommonServices.Services.UpdatableService
 								ex,
 								$"UpdatableService ({_tagName}) failed on fixed listener: {DescribeUpdatable(listener)}"
 						);
-						throw;
 					}
 				}
 			}
@@ -328,7 +326,6 @@ namespace RedCatEngine.CommonServices.Services.UpdatableService
 								ex,
 								$"UpdatableService ({_tagName}) failed on late listener: {DescribeUpdatable(listener)}"
 						);
-						throw;
 					}
 				}
 			}
