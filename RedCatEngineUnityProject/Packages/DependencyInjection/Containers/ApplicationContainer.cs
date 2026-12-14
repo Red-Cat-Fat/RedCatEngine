@@ -24,7 +24,15 @@ namespace RedCatEngine.DependencyInjection.Containers
 
 		private readonly IApplicationContainer _parent;
 		private readonly ProviderService _providerService;
-		private bool _isDisposed;
+		private readonly HashSet<Type> _reportedClosedTypes = new();
+		private ContainerStage _stage = ContainerStage.Alive;
+
+		private enum ContainerStage
+		{
+			Alive,
+			Closing,
+			Closed,
+		}
 
 		public ApplicationContainer(
 				ContainerModifyRule containerModifyRules = null,
@@ -68,7 +76,7 @@ namespace RedCatEngine.DependencyInjection.Containers
 
 		public IReadOnlyDictionary<Type, object> Objects => _objects;
 		public IReadOnlyList<IApplicationContainer> ChildContainers => _childContainers;
-		public bool IsDisposed => _isDisposed;
+		public bool IsDisposed => _stage != ContainerStage.Alive;
 
 		public IContainerDiagnostics Diagnostics => _diagnostics;
 
@@ -111,6 +119,7 @@ namespace RedCatEngine.DependencyInjection.Containers
 
 		public bool TryGetSingle(Type type, out object data)
 		{
+			ReportClosedResolve(type);
 			if(_objects.TryGetValue(type, out var instance))
 			{
 				data = instance;
@@ -216,6 +225,8 @@ namespace RedCatEngine.DependencyInjection.Containers
 				params object[] context
 		)
 		{
+			ReportClosedResolve(type);
+
 			// ищем в контексте
 			foreach(var contextParameter in context)
 			{
@@ -313,9 +324,9 @@ namespace RedCatEngine.DependencyInjection.Containers
 
 		public void Dispose()
 		{
-			if(_isDisposed)
+			if(_stage != ContainerStage.Alive)
 				return;
-			_isDisposed = true;
+			_stage = ContainerStage.Closing;
 
 			DetachFromParent();
 			DisposeChildContainers();
@@ -323,13 +334,28 @@ namespace RedCatEngine.DependencyInjection.Containers
 			foreach(var disposable in _disposable)
 				disposable.Dispose();
 
-			if(!_cashContainer.TryGetAndCachedArrayByOtherKeys<IDisposable>(
-					   out var disposablesArrays
-			   ))
+			if(_cashContainer.TryGetAndCachedArrayByOtherKeys<IDisposable>(out var disposablesArrays))
+			{
+				foreach(var disposable in disposablesArrays)
+					disposable.Dispose();
+			}
+
+			_stage = ContainerStage.Closed;
+		}
+
+		/// <summary>
+		/// Пишет ошибку о резолве из закрытого контейнера: объект, пережившийся контейнер, держит устаревшую ссылку.
+		/// Один раз на тип, чтобы покадровый вызов не заливал лог. Результат резолва не меняется.
+		/// В стадии <see cref="ContainerStage.Closing"/> молчит: сервис вправе резолвить в своём Dispose.
+		/// </summary>
+		/// <param name="type">Запрошенный тип.</param>
+		private void ReportClosedResolve(Type type)
+		{
+			if(_stage != ContainerStage.Closed
+			   || !_reportedClosedTypes.Add(type))
 				return;
 
-			foreach(var disposable in disposablesArrays)
-				disposable.Dispose();
+			_diagnostics.Error("[DI] Resolve {0} from closed container {1}", type.Name, Name);
 		}
 
 		/// <summary>
